@@ -1,0 +1,17 @@
+﻿校园自行车识别｜组员启动说明
+
+适用：Windows 10/11，64 位 x86 电脑。可用 CPU 运行。压缩包已带 YOLOv8n 权重和三张测试图。
+
+第一次启动
+1. 先把 ZIP 保存到自己的电脑，右键选“全部解压”。打开解压后的文件夹。
+2. 电脑需要 标准 64 位 Python 3.14 或 3.11，安装时保留 Tcl/Tk 和 pip，并勾选 Add python.exe to PATH。已装好上述任一版本的同学可直接进行下一步。请将新版解压到新文件夹。Python 官网 Windows 安装页：https://www.python.org/downloads/windows/ （选 Windows installer (64-bit)）。
+3. 双击“启动演示.bat”。首次运行需要联网下载依赖，可能要几分钟，请等到选图窗口出现。它会在解压目录创建 .venv。以后在同一目录双击即可复用，模型已在本地。需要换目录时请从原 ZIP 重新解压启动。
+
+怎么测
+点“打开图片”，先选 images 里的 bike_yes.jpg，预期出现一个自行车框。再选 bike_no.jpg 或 road.png，预期框消失并显示“未识别到自行车”。接着换成自己电脑上的校园照片，检查框是否圈住整辆自行车。
+点“保存结果图”，按弹窗路径找文件。输出在本程序的 images 文件夹。测试新照片时请把原图、结果图和预期情况一起发群里。有问题时保留黑色窗口，把最后几行报错截图发给队长。
+
+照片来源
+bike_yes.jpg：ÁWá，A Bicycle in Oxford，CC BY-SA 3.0。https://commons.wikimedia.org/wiki/File:A_Bicycle_in_Oxford.JPG
+bike_no.jpg：Andrew Haggard（Sapphire），Harvard Yard，CC BY-SA 1.0。https://commons.wikimedia.org/wiki/File:Harvard_Yard.jpg
+road.png：组员 A 提供的道路测试图。
