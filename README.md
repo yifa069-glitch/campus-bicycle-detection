@@ -1,5 +1,7 @@
 # 校园自行车识别
 
+本周图片识手演示：[下载 Windows 程序包](packages/sign_lang.zip) · [启动与验收说明](sign_lang/README.md)。
+
 在 Windows 电脑上选择校园照片，使用 YOLOv8n 检测自行车，显示检测框并保存结果图。当前仅返回置信度达到 0.5 的自行车。
 
 ## Windows 离线版（推荐组员使用）

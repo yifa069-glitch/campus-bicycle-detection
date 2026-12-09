@@ -1,0 +1,6 @@
+组员启动说明
+
+将整个压缩包解压到可写的全英文目录，例如 D:\HandDemo。
+安装 64 位 Python 3.11（带 Tcl/Tk 和 pip），双击“启动演示.bat”。首次运行需要联网。
+看到窗口底部显示 detect.py.detect_hand 后，选择 images 里的图片开始识别。
+完整使用方法、三张样图的预期结果和故障处理请见同目录 README.md。
