@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""手语识别演示（组员 B）—— 周二版：图片识别手并画框
+"""手语识别演示（组员 B）—— 图片 / 本地视频 / 摄像头 三个入口
 
-职责：读一张本地图片 -> 调 hand_detector.detect_hands() 拿手框
-      -> 在图上画框（可选画关键点）-> 显示出来，可另存结果图
-      -> 换成无手图时清掉上一张的框，提示「未检测到手」
+职责：读图片或视频帧或摄像头画面 -> 调 hand_detector.detect_hands() 拿手框
+      -> 画框显示；手离开画面时框自动消失；可另存结果图
+      视频播完自动停；摄像头随时开/关，关掉后能再打开
 
 启动：双击 启动演示.bat，或在本目录执行 python demo.py
 命令行自测：python demo.py --test images/hand_yes.jpg 输出图.jpg
@@ -13,6 +13,7 @@
 
 import os
 import sys
+import time
 
 import cv2
 import numpy as np
@@ -114,12 +115,29 @@ class App:
         self.scale = 1.0           # 显示缩放比例
         self.tk_img = None         # 必须留着引用，否则图会消失
 
+        self.cap = None            # 视频 / 摄像头句柄
+        self.play_job = None       # 播放循环的 after() 任务号
+        self.play_mode = None      # None / 'video' / 'camera'
+        self.play_fps = 25.0
+        self.frame_no = 0
+        self.t_start = 0.0
+        self.playing = False
+
         bar = tk.Frame(root, padx=10, pady=8)
         bar.pack(side='top', fill='x')
 
         tk.Button(bar, text='打开图片', font=('Microsoft YaHei', 11, 'bold'),
                   bg='#1a73e8', fg='white', padx=16, pady=4,
                   command=self.on_open).pack(side='left')
+
+        tk.Button(bar, text='打开视频', font=('Microsoft YaHei', 11),
+                  bg='#2e7d32', fg='white', padx=14, pady=4,
+                  command=self.on_open_video).pack(side='left', padx=(8, 0))
+
+        self.btn_camera = tk.Button(bar, text='打开摄像头', font=('Microsoft YaHei', 11),
+                                    bg='#6a1b9a', fg='white', padx=14, pady=4,
+                                    command=self.toggle_camera)
+        self.btn_camera.pack(side='left', padx=8)
 
         tk.Button(bar, text='保存结果图', font=('Microsoft YaHei', 11),
                   padx=14, pady=4, command=self.on_save).pack(side='left', padx=8)
@@ -142,6 +160,9 @@ class App:
                  font=('Microsoft YaHei', 9), fg='#666', anchor='w'
                  ).pack(side='bottom', fill='x', padx=12, pady=(0, 6))
 
+        # 关窗口前必须释放摄像头，不然下次打不开
+        root.protocol('WM_DELETE_WINDOW', self.on_quit)
+
     # ---------- 交互 ----------
 
     def on_open(self):
@@ -160,6 +181,7 @@ class App:
 
     def load_path(self, path):
         """按路径加载并识别；不弹对话框，命令行/自动截图也走这里"""
+        self._stop_playback(silent=True)      # 切到静态图时先停掉视频/摄像头
         frame = imread_unicode(path)
 
         self.cur_frame = frame
@@ -193,18 +215,142 @@ class App:
 
     def on_save(self):
         if self.cur_image is None:
-            messagebox.showinfo('提示', '请先打开一张图片')
+            messagebox.showinfo('提示', '请先打开一张图片或一段视频')
             return
-        name = os.path.splitext(os.path.basename(self.cur_path))[0]
+        if self.play_mode == 'camera':
+            name = 'camera'
+        else:
+            name = os.path.splitext(os.path.basename(self.cur_path or 'frame'))[0]
         suffix = '_hand.jpg' if self.hands else '_无手.jpg'
         out = os.path.join(IMAGES_DIR, name + suffix)
         os.makedirs(IMAGES_DIR, exist_ok=True)
         try:
-            draw_results(self.cur_image, self.hands, DRAW_KEYPOINTS).save(out, quality=92)
+            self.cur_image.save(out, quality=92)
         except Exception as exc:
             messagebox.showerror('保存失败', str(exc))
             return
         messagebox.showinfo('已保存', out)
+
+    # ---------- 视频 / 摄像头 ----------
+
+    def on_open_video(self):
+        init_dir = BASE
+        path = filedialog.askopenfilename(
+            title='选择一段视频',
+            initialdir=init_dir,
+            filetypes=[('视频文件', '*.mp4 *.avi *.mov *.mkv'), ('所有文件', '*.*')],
+        )
+        if not path:
+            return
+        self._stop_playback(silent=True)
+        cap = cv2.VideoCapture(path)
+        if not cap.isOpened():
+            messagebox.showerror('打不开视频', path)
+            return
+        self.play_fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+        self.total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        self.root.title('手语识别演示 - ' + os.path.basename(path))
+        self._start_playback(cap, 'video', self.play_fps)
+
+    def toggle_camera(self):
+        if self.play_mode == 'camera':
+            self._stop_playback()
+            return
+        self._stop_playback(silent=True)
+        cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+        if not cap.isOpened():
+            cap.release()
+            cap = cv2.VideoCapture(0)
+        if not cap.isOpened():
+            cap.release()
+            messagebox.showerror(
+                '打不开摄像头',
+                '没有找到可用的摄像头（可能没插，或被别的程序占用）。\n'
+                '没有摄像头的话，这一段请用手机拍视频代替。')
+            return
+        self.root.title('手语识别演示 - 摄像头')
+        self._start_playback(cap, 'camera', 30.0)
+
+    def _start_playback(self, cap, mode, fps):
+        self.cap = cap
+        self.play_mode = mode
+        self.play_fps = fps
+        self.playing = True
+        self.frame_no = 0
+        self.t_start = time.time()
+        self.hands = []
+        if mode == 'camera':
+            self.btn_camera.config(text='关闭摄像头')
+        self.play_job = self.root.after(1, self._tick)
+
+    def _tick(self):
+        self.play_job = None
+        if not self.playing or self.cap is None:
+            return
+
+        ok, frame = self.cap.read()
+        if not ok:
+            if self.play_mode == 'camera':
+                self._stop_playback()
+                self.status.config(text='摄像头没画面了，已停止', fg='#c62828')
+            else:
+                self._stop_playback()
+                self.status.config(text='视频播放结束', fg='#0a8f3c')
+            return
+
+        self.frame_no += 1
+        self.cur_frame = frame
+        # 每帧都重新识别：手移开时结果为空，旧框自动消失
+        try:
+            self.hands = hand_detector.detect_hands(frame)
+        except Exception as exc:
+            self._stop_playback()
+            self.status.config(text='识别出错：%s' % exc, fg='#c62828')
+            return
+
+        self.cur_image = draw_results(to_pil(frame), self.hands, DRAW_KEYPOINTS)
+        self.render_display()
+
+        cost = time.time() - self.t_start
+        speed = self.frame_no / cost if cost > 0 else 0
+        if self.hands:
+            self.status.config(text='检测到 %d 只手   %.1f 帧/秒' % (len(self.hands), speed),
+                               fg='#0a8f3c')
+        else:
+            self.status.config(text='画面里没有手   %.1f 帧/秒' % speed, fg='#b26a00')
+
+        if self.play_mode == 'video':
+            delay = max(1, int(1000.0 / max(self.play_fps, 1)))
+        else:
+            delay = 1
+        self.play_job = self.root.after(delay, self._tick)
+
+    def _stop_playback(self, silent=False):
+        self.playing = False
+        if self.play_job is not None:
+            try:
+                self.root.after_cancel(self.play_job)
+            except Exception:
+                pass
+            self.play_job = None
+        if self.cap is not None:
+            try:
+                self.cap.release()
+            except Exception:
+                pass
+            self.cap = None
+        was = self.play_mode
+        self.play_mode = None
+        try:
+            self.btn_camera.config(text='打开摄像头')
+        except Exception:
+            pass
+        if not silent and was is not None:
+            self.status.config(text='已停止', fg='#666')
+
+    def on_quit(self):
+        self._stop_playback(silent=True)
+        self.root.destroy()
 
     # ---------- 绘制 ----------
 
