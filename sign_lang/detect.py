@@ -13,6 +13,12 @@ import mediapipe as mp
 
 mp_hands = mp.solutions.hands
 
+MAX_HANDS = 2
+MIN_DETECTION_CONF = 0.1
+
+# 模块级持久模型：只加载一次，后续所有调用复用
+_persistent_hands = None
+
 
 @contextmanager
 def mute_stderr():
@@ -32,16 +38,43 @@ def mute_stderr():
         yield
 
 
-def detect_hand(frame):
-    """输入 BGR 图像，返回 [{'keypoints': [[x,y,z]*21], 'bbox': [l,t,r,b]}]"""
+def create_model():
+    """新建一个手部模型"""
+    with mute_stderr():
+        return mp_hands.Hands(
+            static_image_mode=False,
+            max_num_hands=MAX_HANDS,
+            min_detection_confidence=MIN_DETECTION_CONF,
+        )
+
+
+def get_model():
+    """取持久模型：第一次调用时加载，之后复用同一个"""
+    global _persistent_hands
+    if _persistent_hands is None:
+        _persistent_hands = create_model()
+    return _persistent_hands
+
+
+def close_model():
+    """释放持久模型"""
+    global _persistent_hands
+    if _persistent_hands is not None:
+        _persistent_hands.close()
+        _persistent_hands = None
+
+
+def detect_hand(frame, hands=None):
+    """输入 BGR 帧；hands 可省略，省略时自动复用持久模型。
+    返回 [{'keypoints': [[x,y,z]*21], 'bbox': [l,t,r,b]}]"""
     if frame is None:
         return []
+    if hands is None:
+        hands = get_model()
     h, w = frame.shape[:2]
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
     with mute_stderr():
-        hands = mp_hands.Hands(static_image_mode=True, max_num_hands=2, min_detection_confidence=0.1)
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         res = hands.process(rgb)
-        hands.close()
     out = []
     if res.multi_hand_landmarks:
         for hand_lm in res.multi_hand_landmarks:
@@ -53,12 +86,30 @@ def detect_hand(frame):
     return out
 
 
+def run(source):
+    """统一入口：source 为视频文件路径，或摄像头编号(如 0)。模型启动加载一次，逐帧复用，结束释放"""
+    hands = get_model()
+    cap = cv2.VideoCapture(source)
+    try:
+        if not cap.isOpened():
+            print("无法打开画面：", source)
+            return
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            result = detect_hand(frame, hands)
+            print(json.dumps(result, separators=(',', ':'), ensure_ascii=False))
+            cv2.imshow("detect", frame)
+            if cv2.waitKey(1) & 0xFF == ord('q'):
+                break
+    finally:
+        cap.release()
+        close_model()
+        cv2.destroyAllWindows()
+
+
 if __name__ == "__main__":
-    base = os.path.dirname(os.path.abspath(__file__))
-    img_path = os.path.join(base, "gesture.jpg")
-    img = cv2.imread(img_path)
-    if img is None:
-        print("读取失败，请把 gesture.jpg 放到脚本同目录：" + img_path)
-        sys.exit(1)
-    result = detect_hand(img)
-    print(json.dumps(result, separators=(',', ':'), ensure_ascii=False))
+    arg = sys.argv[1] if len(sys.argv) > 1 else "0"
+    source = int(arg) if arg.isdigit() else arg
+    run(source)
