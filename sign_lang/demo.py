@@ -339,6 +339,7 @@ class App:
             except Exception:
                 pass
             self.cap = None
+            hand_detector.close_model()
         was = self.play_mode
         self.play_mode = None
         try:

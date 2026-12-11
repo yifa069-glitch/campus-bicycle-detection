@@ -35,6 +35,13 @@ def _ensure():
     return _hands
 
 
+def close_model():
+    global _hands
+    if _hands is not None:
+        _hands.close()
+        _hands = None
+
+
 def detect(frame_bgr):
     """输入一帧 BGR 原图，返回 [{'box': [l, t, r, b], 'keypoints': [[x, y] * 21]}]"""
     h, w = frame_bgr.shape[:2]

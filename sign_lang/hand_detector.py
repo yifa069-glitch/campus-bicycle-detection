@@ -51,8 +51,9 @@ A_FUNC_NAMES = ('detect_hand', 'detect')
 class _FnBackend(object):
     """把 A 的裸函数包成和 hand_mediapipe 一样的 .detect(frame) 接口"""
 
-    def __init__(self, fn):
+    def __init__(self, fn, close_model):
         self.detect = fn
+        self.close_model = close_model
 
 
 def _pick_entry(module, modname):
@@ -60,7 +61,7 @@ def _pick_entry(module, modname):
     for fname in A_FUNC_NAMES:
         fn = getattr(module, fname, None)
         if callable(fn):
-            return _FnBackend(fn), '%s.%s（A 的识别模块）' % (modname, fname)
+            return _FnBackend(fn, getattr(module, 'close_model', None)), '%s.%s（A 的识别模块）' % (modname, fname)
     return None, None
 
 
@@ -109,6 +110,13 @@ def _load_backend():
 def backend_name():
     _load_backend()
     return _backend_name
+
+
+def close_model():
+    """释放当前后端已加载的模型，下次识别时重新创建。"""
+    close = getattr(_backend, 'close_model', None)
+    if close is not None:
+        close()
 
 
 def is_placeholder():
