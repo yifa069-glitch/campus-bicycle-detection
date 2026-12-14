@@ -7,7 +7,7 @@ os.environ["ABSL_LOG_LEVEL"] = "3"
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
 import warnings
 warnings.filterwarnings("ignore")
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import cv2
 import mediapipe as mp
 
@@ -23,18 +23,17 @@ _persistent_hands = None
 @contextmanager
 def mute_stderr():
     """临时把底层 stderr 指向空设备，屏蔽 mediapipe 的 INFO/WARNING"""
-    try:
-        fd = sys.stderr.fileno()
-        saved = os.dup(fd)
-        devnull = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(devnull, fd)
+    with ExitStack() as cleanup:
         try:
-            yield
-        finally:
-            os.dup2(saved, fd)
-            os.close(devnull)
-            os.close(saved)
-    except Exception:
+            fd = sys.stderr.fileno()
+            saved = os.dup(fd)
+            cleanup.callback(os.close, saved)
+            devnull = cleanup.enter_context(open(os.devnull, 'wb'))
+            os.dup2(devnull.fileno(), fd)
+            cleanup.callback(os.dup2, saved, fd)
+        except (AttributeError, OSError, ValueError):
+            # 无控制台时跳过重定向。模型本身的错误由调用方处理。
+            pass
         yield
 
 

@@ -1,0 +1,5 @@
+inference:
+  mediapipe_model: outputs/models/holistic_landmarker.task
+  min_detection_confidence: 0.5
+  min_tracking_confidence: 0.5
+  fps_fallback: 30.0

@@ -1,22 +1,52 @@
-# 校园自行车识别
+# 超市手语关键词识别
 
-本周图片、视频和摄像头识手演示：[下载 Windows 程序包](packages/sign_lang.zip) · [启动与验收说明](sign_lang/README.md)。
+在 Windows 上给图片、视频和摄像头画面中的手画框。加载本地识词模型后，程序还能分析购物手语视频，在窗口上方列出整段视频的候选词和分数。
 
-在 Windows 电脑上选择校园照片，使用 YOLOv8n 检测自行车，显示检测框并保存结果图。当前仅返回置信度达到 0.5 的自行车。
+**[下载 Windows x64 离线版](https://github.com/yifa069-glitch/campus-bicycle-detection/releases/download/handsign-v1.0.0/HandSign-Windows-x64.zip)** · [版本说明与校验值](https://github.com/yifa069-glitch/campus-bicycle-detection/releases/tag/handsign-v1.0.0) · [源码运行与测试](sign_lang/README.md)
 
-## Windows 离线版（推荐组员使用）
+## 第一次运行
 
-[下载 Windows x64 离线包（317 MiB）](https://github.com/yifa069-glitch/campus-bicycle-detection/releases/download/windows-offline-v1/campus-bicycle-windows-x64-offline.zip)。私有仓库需要先登录具有访问权限的 GitHub 账号。
+1. 在 64 位 Windows 电脑上完整解压 `HandSign-Windows-x64.zip`，进入 `HandSign`，双击 **启动程序.bat**。离线版自带 Python、运行依赖和手部检测组件，支持中文目录。
+2. 点击 **打开图片**，选择 `sign_lang/images/双手.jpeg`，确认两只手各有一个框。换成 `无手.png`，旧框应消失。
+3. 点击 **打开视频**，选择自己的手语 MP4。尽量让上半身和双手保持在画面内。
+4. 点击 **打开摄像头** 查看实时手框。使用完毕，点击 **关闭摄像头** 释放设备。
 
-1. 在 Windows 10/11 x64 电脑上将 ZIP **全部解压**到可写的新目录，例如 `D:\BikeDemo`。保留解压后的目录结构。
-2. 双击解压目录中的 **启动演示.bat**。包内自带 Python、Tk、CPU 推理依赖及 YOLOv8n 权重，解压后可离线运行。
-3. 点“打开图片”，选择 `images/bike_yes.jpg`，预期出现一个自行车框。换成 `images/bike_no.jpg`，预期旧框消失。也可以选择自己的照片。
-4. 点“保存结果图”，按弹窗路径打开保存的图片。若启动失败，把黑色窗口里的完整报错截图发给队长。
+## 启用视频关键词识别
 
-## 源码和轻量包启动
+**公开版默认提供手部检测，关键词识别需要另备模型。** 已有项目研究版的组员，点击 **选择模型**，从本机原来的 `HandSign/keyword/outputs/` 中选中 `keyword_model.pt`。程序会同时读取旁边的 `models/holistic_landmarker.task`。两个文件都留在本机。
 
-安装标准 64 位 Python 3.11 或 3.14（含 Tk 和 pip），双击根目录的「启动演示.bat」。首次运行需联网安装依赖。组员也可以下载 packages 目录中兼容 3.11 和 3.14 的压缩包，全部解压后启动。详细操作和样图来源见「启动说明.txt」。
+也可以按以下结构将获授权的模型放在程序目录中，之后启动时会自动识别。
 
-## 项目记录
+```text
+keyword/outputs/
+├── keyword_model.pt
+└── models/
+    └── holistic_landmarker.task
+```
 
-docs 保存小组分工和交接说明，images 保存测试照片，results 保存实测输出。B 已在另一台电脑验证启动、画框、换图和保存。12 月 3 日的五张校园照片按顺序检出 1、0、1、1、0 个框；车辆重叠时存在漏检。周日预留照片的现场验收尚待完成。
+打开视频后，等上方显示候选词，再点 **重播视频** 对照手部动作。视频和模型都在本地处理。
+
+## 如何看结果
+
+| 输入 | 界面输出 | 可以保存的内容 |
+| --- | --- | --- |
+| 图片 | 手的位置和数量 | 当前结果图 |
+| 本地视频 | 逐帧手框，加载模型后显示整段关键词和分数 | 当前画面，或用脚本导出带框 MP4 |
+| 摄像头 | 实时手框和处理帧率 | 当前画面 |
+
+模型从 32 个购物相关词中选出分数达到 0.50 的候选词，按分数从高到低显示。例如“买”和“超市”同时出现，表示模型在整段视频中预测到了这两个词。排列顺序与动作时间无关，百分比是模型分数。当前模型会多报和漏报，适合研究演示，整句翻译仍有待实现。
+
+## 程序如何工作
+
+同一段原视频进入两个独立进程。界面用 MediaPipe Hands 定位每只手的 21 个关键点，按坐标范围画框。识词进程用 Holistic 提取全身关键点，选取 33 个身体点和双手共 42 个点，按肩宽归一化，整理成 120 帧的位置与速度特征，再交给双向 GRU 预测候选词。
+
+## 仓库导航
+
+| 位置 | 内容 |
+| --- | --- |
+| [sign_lang/](sign_lang/) | 界面、图片与摄像头识手、视频播放和导出、测试图片 |
+| [keyword/](keyword/) | 视频识词入口、特征处理、分类器和推理配置 |
+| [archive/bicycle/](archive/bicycle/) | 早期校园自行车项目、分工记录、测试图片与结果 |
+| [archive/](archive/) | 旧版程序包和早期项目归档 |
+
+日常协作以 `main` 为准，演示版从 [Releases](https://github.com/yifa069-glitch/campus-bicycle-detection/releases) 下载。数据集限研究使用，原始手语视频、训练样本、原句检索库和研究模型由组内保管。

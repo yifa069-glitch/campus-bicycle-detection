@@ -2,3 +2,17 @@
 .settings/
 __pycache__/
 *.pyc
+.venv311/
+/runtime/
+/videos/
+/out/
+/keyword/data/
+/keyword/outputs/
+*.npz
+*.npy
+*.pt
+*.task
+*.mp4
+/sign_lang/out/
+/sign_lang/images/*_hand.jpg
+/sign_lang/images/*_无手.jpg

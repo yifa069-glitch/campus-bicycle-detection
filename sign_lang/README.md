@@ -1,40 +1,44 @@
-# Windows 图片、视频和摄像头识手演示
+# 运行与验证手语识别程序
 
-给组员使用的[独立压缩包](../packages/sign_lang.zip)。本版用 A 的 MediaPipe 模块定位手部，支持图片、本地视频和摄像头。手语转文字将在跨组联调时接入。
+[返回项目首页](../README.md) · [下载 Windows x64 离线版](https://github.com/yifa069-glitch/campus-bicycle-detection/releases/download/handsign-v1.0.0/HandSign-Windows-x64.zip)
 
-## 启动
+## 从源码启动
 
-1. 在 Windows x64 上安装 64 位 Python 3.11，包含 Tcl/Tk 和 pip。保留 Python Launcher 或勾选将 Python 加入 PATH。
-2. 将 ZIP 全部解压到可写的全英文目录，例如 `D:\HandDemo`。这版 MediaPipe 在含中文的环境路径下可能找不到模型文件。
-3. 双击 **启动演示.bat**。首次启动会创建独立的 `.venv311` 并联网安装依赖，之后复用该环境。程序使用 MediaPipe 0.10.21、opencv-contrib-python 4.11.0.86。
-4. 窗口底部应显示 **detect.py.detect_hand（A 的识别模块）**。点击“打开图片”，选择自己的照片，或使用包中 images 文件夹内的样图。点“保存结果图”后按弹窗路径查看。
+使用 Windows x64 和 64 位 Python 3.11，安装时保留 pip、Tcl/Tk，并启用 Python Launcher 或将 Python 加入 PATH。在仓库根目录双击 **启动程序.bat**。首次运行需要联网安装依赖，后续启动复用环境。原来的 `sign_lang/启动演示.bat` 也会进入同一个程序。
 
-## 视频和摄像头
+| 模块 | 入口 | 独立环境 |
+| --- | --- | --- |
+| 手部识别和界面 | [demo.py](demo.py)、[detect.py](detect.py)、[hand_detector.py](hand_detector.py) | `sign_lang/.venv311`，MediaPipe 0.10.21 |
+| 视频关键词识别 | [recognize.py](../keyword/recognize.py)、[keyword_app.py](../keyword/keyword_app.py) | `keyword/.venv311`，MediaPipe 1.3.0 |
 
-点击“打开视频”选择本地视频。播放时观察手进入、移动、离开画面时的框，视频结束后自动停止。点击“打开摄像头”可实时预览，再点“关闭摄像头”释放设备。
+两套 MediaPipe 依赖不同。源码启动器会分别安装，并为识手环境处理中文模型路径。离线版直接使用附带的 `runtime`。两种方式都从项目根目录运行。
 
-如需导出带框视频，在程序目录运行以下命令，结果保存在 `out/demo_video.mp4`。
+## 验收
+
+- **图片** 依次打开 [单手](images/单手.png)、[双手](images/双手.jpeg)、[无手](images/无手.png)，应看到 1、2、0 个框。窗口底部应显示 `detect.py.detect_hand`。点击「保存结果图」后到 `sign_lang/images/` 查看。
+- **本地视频** 选一段已知含义的手语视频，观察手框是否随着手移动。按[模型配置说明](../README.md#启用视频关键词识别)选择本地模型。等关键词出现，再点「重播视频」。换片后，上一段的关键词应清空。记录命中的词、漏掉的词和多报的词。
+- **摄像头** 伸手、移手、收手，核对手框出现和消失。关闭摄像头后再次打开，确认画面继续刷新。
+
+## 导出带框视频
+
+在仓库根目录打开 PowerShell，把命令里的 `输入.mp4` 换成实际文件路径。输出视频只绘制手框，整段关键词在界面查看。
+
+源码版首次启动完成后运行
 
 ```powershell
-.\.venv311\Scripts\python.exe process_video.py "输入.mp4"
+.\sign_lang\.venv311\Scripts\python.exe .\sign_lang\process_video.py "输入.mp4" "out\带框结果.mp4"
 ```
 
-## 核对结果
-
-| 调试图 | 应看到的结果 |
-| --- | --- |
-| 单手.png | 1 个框，覆盖手部 |
-| 双手.jpeg | 2 个框，分别覆盖两只手 |
-| 无手.png | 0 个框，切换后旧框消失 |
-
-screenshots 中保留了 B 提交的界面截图。正式验收时由 C 换用另外预留的三张照片，核对框数和位置。若启动失败，请保留黑色窗口的报错并发给 B。
-
-## 代码入口
-
-`demo.py` 读取图片并调用 `hand_detector.detect_hands`。适配层调用 A 的 `detect.detect_hand`，输入为 OpenCV 的 BGR 图像，输出手框和关键点。A 的函数保留每点的 x、y、z，当前界面取 x、y 用于绘制。无手时返回空列表。
-
-在解压目录打开 PowerShell，可以运行下面的命令复测一张图并保存结果。
+离线版在解压后的 `HandSign` 目录运行
 
 ```powershell
-.\启动演示.bat --test "images\双手.jpeg" "双手结果.jpg"
+.\runtime\python.exe .\sign_lang\process_video.py "输入.mp4" "out\带框结果.mp4"
+```
+
+## 排查启动问题
+
+先确保已完整解压。若界面能显示手框但识词进程启动失败，请检查本地分类模型、关键点模型和识词环境是否齐全。源码版将两个模型放入 `keyword/outputs/` 对应位置后，在仓库根目录执行以下命令，正常情况下会显示 `classes=32`。
+
+```powershell
+.\keyword\.venv311\Scripts\python.exe .\keyword\keyword_app.py --check
 ```

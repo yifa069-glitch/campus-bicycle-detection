@@ -1,17 +1,11 @@
 # -*- coding: utf-8 -*-
-"""手语识别演示（组员 B）—— 图片 / 本地视频 / 摄像头 三个入口
+"""显示图片、视频与摄像头的手框，独立进程分析本地视频的关键词。"""
 
-职责：读图片或视频帧或摄像头画面 -> 调 hand_detector.detect_hands() 拿手框
-      -> 画框显示；手离开画面时框自动消失；可另存结果图
-      视频播完自动停；摄像头随时开/关，关掉后能再打开
-
-启动：双击 启动演示.bat，或在本目录执行 python demo.py
-命令行自测：python demo.py --test images/hand_yes.jpg 输出图.jpg
-没有识别模块时先用假坐标调界面：
-      set HAND_DEMO_BOXES=320,60,760,700  &&  python demo.py
-"""
-
+import json
 import os
+import subprocess
+import tempfile
+from pathlib import Path
 import sys
 import time
 
@@ -105,7 +99,7 @@ class App:
     def __init__(self, root):
         self.root = root
         root.title('手语识别演示')
-        root.geometry('1120x800')
+        root.geometry('1080x690')
         root.minsize(760, 560)
 
         self.cur_image = None      # 当前打开的 PIL 图
@@ -122,6 +116,11 @@ class App:
         self.frame_no = 0
         self.t_start = 0.0
         self.playing = False
+        self.video_path = None
+        self.worker = None
+        self.poll_job = None
+        self.worker_log = None
+        self.model_dir = Path(BASE).parent / 'keyword' / 'outputs'
 
         bar = tk.Frame(root, padx=10, pady=8)
         bar.pack(side='top', fill='x')
@@ -150,6 +149,16 @@ class App:
                              font=('Microsoft YaHei', 9), fg='#888')
         self.hint.pack(side='right')
 
+        results = tk.Frame(root, bg='#eaf2fc', padx=12, pady=9)
+        results.pack(fill='x', padx=10, pady=(0, 8))
+        self.replay = tk.Button(results, text='重播视频', command=self.replay_video, state='disabled')
+        self.replay.pack(side='right', padx=4)
+        tk.Button(results, text='选择模型', command=self.choose_model).pack(side='right', padx=4)
+        self.words = tk.Label(results, text=self.model_hint(),
+                              font=('Microsoft YaHei', 11), bg='#eaf2fc', fg='#173d65',
+                              anchor='w', justify='left', wraplength=620)
+        self.words.pack(side='left', fill='x', expand=True)
+        results.bind('<Configure>', lambda e: self.words.config(wraplength=max(350, e.width-230)))
         self.canvas = tk.Canvas(root, bg='#2b2b2b', highlightthickness=0)
         self.canvas.pack(side='top', fill='both', expand=True, padx=10, pady=(0, 10))
         self.canvas.bind('<Configure>', self.on_resize)
@@ -181,6 +190,7 @@ class App:
 
     def load_path(self, path):
         """按路径加载并识别；不弹对话框，命令行/自动截图也走这里"""
+        self.clear_video()
         self._stop_playback(silent=True)      # 切到静态图时先停掉视频/摄像头
         frame = imread_unicode(path)
 
@@ -233,15 +243,109 @@ class App:
 
     # ---------- 视频 / 摄像头 ----------
 
+    def models_available(self):
+        return ((self.model_dir / 'keyword_model.pt').is_file()
+                and (self.model_dir / 'models/holistic_landmarker.task').is_file())
+
+    def model_hint(self):
+        if self.models_available():
+            return '识词模型已就绪。打开本地视频可查看整段候选关键词。'
+        return '当前可检测手部。点击「选择模型」加载本地 keyword_model.pt，启用视频识词。'
+
+    def choose_model(self):
+        filename = filedialog.askopenfilename(
+            title='选择本地模型目录中的 keyword_model.pt',
+            filetypes=[('关键词模型', 'keyword_model.pt')])
+        if not filename:
+            return
+        model = Path(filename)
+        if model.name != 'keyword_model.pt' or not (model.parent / 'models/holistic_landmarker.task').is_file():
+            messagebox.showerror('模型不完整', '请确认 keyword_model.pt 同目录下有 models/holistic_landmarker.task。')
+            return
+        self.model_dir = model.parent
+        if self.video_path:
+            self.load_video(self.video_path)
+        else:
+            self.words.config(text=self.model_hint())
+
     def on_open_video(self):
-        init_dir = BASE
+        init_dir = os.path.join(os.path.dirname(BASE), 'videos')
+        if not os.path.isdir(init_dir):
+            init_dir = os.path.expanduser('~')
         path = filedialog.askopenfilename(
             title='选择一段视频',
             initialdir=init_dir,
             filetypes=[('视频文件', '*.mp4 *.avi *.mov *.mkv'), ('所有文件', '*.*')],
         )
-        if not path:
+        if path:
+            self.load_video(path)
+
+    def load_video(self, path):
+        self.clear_video()
+        self.video_path = path
+        if not self.replay_video():
+            self.clear_video()
             return
+        self.replay.config(state='normal')
+        if not self.models_available():
+            return
+        self.words.config(text='正在分析整段视频，播放结束后仍可等待结果…')
+        keyword_dir = os.path.join(os.path.dirname(BASE), 'keyword')
+        script = os.path.join(keyword_dir, 'recognize.py')
+        # 源码版使用第二个环境。离线版通过 recognize.py 选择独立的依赖目录。
+        interpreter = os.path.join(keyword_dir, '.venv311', 'Scripts', 'python.exe')
+        if not os.path.isfile(interpreter):
+            interpreter = sys.executable
+        try:
+            self.worker_log = tempfile.TemporaryFile()
+            self.worker = subprocess.Popen(
+                [interpreter, '-B', '-X', 'utf8', script, path, str(self.model_dir)],
+                stdout=subprocess.PIPE, stderr=self.worker_log,
+                creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError as exc:
+            self.clear_video()
+            self.words.config(text='关键词进程启动失败：' + str(exc))
+            return
+        self.poll_job = self.root.after(150, self.poll_words)
+
+    def poll_words(self):
+        self.poll_job = None
+        if self.worker.poll() is None:
+            self.poll_job = self.root.after(150, self.poll_words)
+            return
+        output, _ = self.worker.communicate()
+        self.worker = None
+        self.worker_log.seek(0)
+        log = self.worker_log.read().decode('utf-8', errors='replace')
+        self.worker_log.close()
+        self.worker_log = None
+        try:
+            result = json.loads(output)
+        except ValueError:
+            self.words.config(text='识词失败，详情见启动窗口。' + log.strip()[-110:])
+            print(log, file=sys.stderr)
+            return
+        items = ['{} {:.0%}'.format(item['token'], item['prob']) for item in result['keywords']]
+        self.words.config(text='本段候选关键词  ' + ('  ·  '.join(items) or '没有达到阈值的词'))
+
+    def clear_video(self):
+        if self.poll_job is not None:
+            self.root.after_cancel(self.poll_job)
+            self.poll_job = None
+        if self.worker is not None:
+            if self.worker.poll() is None:
+                self.worker.terminate()
+            self.worker.communicate()
+            self.worker = None
+        if self.worker_log is not None:
+            self.worker_log.close()
+            self.worker_log = None
+        self.video_path = None
+        self.words.config(text=self.model_hint())
+        self.replay.config(state='disabled')
+
+    def replay_video(self):
+        path = self.video_path
         self._stop_playback(silent=True)
         cap = cv2.VideoCapture(path)
         if not cap.isOpened():
@@ -251,11 +355,13 @@ class App:
         self.total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
         self.root.title('手语识别演示 - ' + os.path.basename(path))
         self._start_playback(cap, 'video', self.play_fps)
+        return True
 
     def toggle_camera(self):
         if self.play_mode == 'camera':
             self._stop_playback()
             return
+        self.clear_video()
         self._stop_playback(silent=True)
         cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
         if not cap.isOpened():
@@ -350,6 +456,7 @@ class App:
             self.status.config(text='已停止', fg='#666')
 
     def on_quit(self):
+        self.clear_video()
         self._stop_playback(silent=True)
         self.root.destroy()
 
