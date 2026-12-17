@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+from src.hand_roi import extract
 import threading
 import time
 import traceback
@@ -53,8 +55,8 @@ def predict_video(video: str | Path, runtime: Runtime, progress: Callable[[str],
     ensure_model(runtime.mp_model)
     if progress:
         progress("正在提取 543 点，请稍候（通常 10–60 秒）…")
-    kp, meta = extract_video(
-        video,
+    kp, meta = extract(
+        video, extract_video,
         model_path=runtime.mp_model,
         min_detection_confidence=float(runtime.cfg.get("inference.min_detection_confidence", 0.5)),
         min_tracking_confidence=float(runtime.cfg.get("inference.min_tracking_confidence", 0.5)),
@@ -96,8 +98,13 @@ def predict_video(video: str | Path, runtime: Runtime, progress: Callable[[str],
         "layout": runtime.layout,
         "model_type": runtime.model_type,
         "decoded_frames": meta.get("decoded_frames"),
+        "pipeline": {k: meta[k] for k in ("backend", "stride", "yolo_calls", "p95_ms", "missing") if k in meta},
+        "hands_per_side": np.isfinite(kp[:,501:].reshape(-1,2,21,2)).all(axis=(2,3)).sum(axis=0).tolist(),
         "elapsed_seconds": round(time.perf_counter() - t0, 2),
     }
+    cache = os.environ.get("HAND_PREVIEW_DIR")
+    if cache:
+        np.save(Path(cache) / "preview.npy", kp[:,501:].reshape(-1,2,21,2), allow_pickle=False)
     return result
 
 
