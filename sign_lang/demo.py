@@ -120,6 +120,8 @@ class App:
         self.worker = None
         self.poll_job = None
         self.worker_log = None
+        self.preview_dir = None
+        self.preview = None
         self.model_dir = Path(BASE).parent / 'keyword' / 'outputs'
 
         bar = tk.Frame(root, padx=10, pady=8)
@@ -298,8 +300,10 @@ class App:
             interpreter = sys.executable
         try:
             self.worker_log = tempfile.TemporaryFile()
+            self.preview_dir = tempfile.TemporaryDirectory()
             self.worker = subprocess.Popen(
                 [interpreter, '-B', '-X', 'utf8', script, path, str(self.model_dir)],
+                env=dict(os.environ, HAND_PREVIEW_DIR=self.preview_dir.name),
                 stdout=subprocess.PIPE, stderr=self.worker_log,
                 creationflags=subprocess.CREATE_NO_WINDOW)
         except OSError as exc:
@@ -326,7 +330,18 @@ class App:
             print(log, file=sys.stderr)
             return
         items = ['{} {:.0%}'.format(item['token'], item['prob']) for item in result['keywords']]
-        self.words.config(text='本段候选关键词  ' + ('  ·  '.join(items) or '没有达到阈值的词'))
+        mode = result.get("pipeline", {})
+        name = "YOLO + MediaPipe" if mode.get("backend") == "roi" else "Holistic"
+        if mode.get("missing"):
+            name += "（缺少增强模型）"
+        try:
+            self.preview = np.load(Path(self.preview_dir.name) / "preview.npy", allow_pickle=False)
+        except (OSError, ValueError):
+            self.preview = None
+        finally:
+            self.preview_dir.cleanup()
+            self.preview_dir = None
+        self.words.config(text=f"{name} · {result['elapsed_seconds']} 秒 · 重播查看手框  " + ('  ·  '.join(items) or '没有达到阈值的词'))
 
     def clear_video(self):
         if self.poll_job is not None:
@@ -340,6 +355,10 @@ class App:
         if self.worker_log is not None:
             self.worker_log.close()
             self.worker_log = None
+        self.preview = None
+        if self.preview_dir is not None:
+            self.preview_dir.cleanup()
+            self.preview_dir = None
         self.video_path = None
         self.words.config(text=self.model_hint())
         self.replay.config(state='disabled')
@@ -408,7 +427,18 @@ class App:
         self.cur_frame = frame
         # 每帧都重新识别：手移开时结果为空，旧框自动消失
         try:
-            self.hands = hand_detector.detect_hands(frame)
+            if self.play_mode == 'video' and self.preview is not None:
+                self.hands = []
+                if self.frame_no <= len(self.preview):
+                    h,w = frame.shape[:2]
+                    for pts in self.preview[self.frame_no-1]:
+                        if np.isfinite(pts).all():
+                            xy = np.clip(pts*(w,h), 0, (w-1,h-1)).astype(int)
+                            self.hands.append(dict(box=[*xy.min(0), *xy.max(0)], keypoints=xy.tolist()))
+            elif self.play_mode == 'video' and self.worker is not None:
+                self.hands = []
+            else:
+                self.hands = hand_detector.detect_hands(frame)
         except Exception as exc:
             self._stop_playback()
             self.status.config(text='识别出错：%s' % exc, fg='#c62828')
@@ -419,7 +449,9 @@ class App:
 
         cost = time.time() - self.t_start
         speed = self.frame_no / cost if cost > 0 else 0
-        if self.hands:
+        if self.play_mode == 'video' and self.worker is not None:
+            self.status.config(text='正在分析，完成后重播查看手框')
+        elif self.hands:
             self.status.config(text='检测到 %d 只手   %.1f 帧/秒' % (len(self.hands), speed),
                                fg='#0a8f3c')
         else:
