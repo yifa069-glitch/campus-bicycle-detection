@@ -81,6 +81,9 @@ def predict_video(video: str | Path, runtime: Runtime, progress: Callable[[str],
             v = torch.from_numpy(valid.astype(np.float32)).unsqueeze(0)
             probs = torch.sigmoid(runtime.model(x, v))[0].cpu().numpy()
 
+    # 全部遮蔽时 attention 仍能产生数值，不能把这些分数当成识词结果。
+    if runtime.model_type == "gru" and not valid.any():
+        probs = np.empty(0, dtype=np.float32)
     order = np.argsort(-probs)
     keywords = [
         {"token": runtime.class_tokens[int(i)], "prob": float(probs[int(i)])}
@@ -97,11 +100,14 @@ def predict_video(video: str | Path, runtime: Runtime, progress: Callable[[str],
         "max_prob": max_prob,
         "layout": runtime.layout,
         "model_type": runtime.model_type,
+        "valid_steps": int(valid.sum()),
         "decoded_frames": meta.get("decoded_frames"),
         "pipeline": {k: meta[k] for k in ("backend", "stride", "yolo_calls", "p95_ms", "missing") if k in meta},
         "hands_per_side": np.isfinite(kp[:,501:].reshape(-1,2,21,2)).all(axis=(2,3)).sum(axis=0).tolist(),
         "elapsed_seconds": round(time.perf_counter() - t0, 2),
     }
+    if not len(probs):
+        result["warning"] = "没有有效时间步，无法识词，请检查双手与肩部是否同时可见"
     cache = os.environ.get("HAND_PREVIEW_DIR")
     if cache:
         np.save(Path(cache) / "preview.npy", kp[:,501:].reshape(-1,2,21,2), allow_pickle=False)
@@ -111,7 +117,9 @@ def predict_video(video: str | Path, runtime: Runtime, progress: Callable[[str],
 def format_result(result: dict[str, Any]) -> str:
     lines = ["=== 识别结果 ===", f"输入：{result['input']}", ""]
     lines.append(f"识别到的关键词（阈值 0.5）：")
-    if result["low_confidence"]:
+    if result.get("warning"):
+        lines.append(result["warning"])
+    elif result["low_confidence"]:
         lines.append("  低置信度：所有关键词概率均 < 0.5，仅供参考")
     elif not result["keywords"]:
         lines.append("  （无）")
