@@ -1,58 +1,13 @@
-# 超市手语关键词识别
+# 手语识别评测资料
 
-在 Windows 上给图片、视频和摄像头画面中的手画框。加载本地识词模型后，程序还能分析购物手语视频，在窗口上方列出整段视频的候选词和分数。
+**先看 [评测索引](evaluation/README.md)** · [下载 C 组评测包](https://github.com/yifa069-glitch/campus-bicycle-detection/raw/hand/eval/evaluation/C组评测_12段三模式.zip) · [联调源码](https://github.com/yifa069-glitch/campus-bicycle-detection/tree/feature/hand-roi)
 
-**[下载 Windows x64 离线版](https://github.com/yifa069-glitch/campus-bicycle-detection/releases/download/handsign-v1.0.0/HandSign-Windows-x64.zip)** · [版本说明与校验值](https://github.com/yifa069-glitch/campus-bicycle-detection/releases/tag/handsign-v1.0.0) · [源码运行与测试](sign_lang/README.md)
+本分支保存评测资料。复现本轮实验请使用 [f08e319](https://github.com/yifa069-glitch/campus-bicycle-detection/tree/f08e319ddcd14108ce5598709393bf541b43114a) 的代码和本地授权模型。
 
-## 第一次运行
+## 查看结果
 
-1. 在 64 位 Windows 电脑上完整解压 `HandSign-Windows-x64.zip`，进入 `HandSign`，双击 **启动程序.bat**。离线版自带 Python、运行依赖和手部检测组件，支持中文目录。
-2. 点击 **打开图片**，选择 `sign_lang/images/双手.jpeg`，确认两只手各有一个框。换成 `无手.png`，旧框应消失。
-3. 点击 **打开视频**，选择自己的手语 MP4。尽量让上半身和双手保持在画面内。
-4. 点击 **打开摄像头** 查看实时手框。使用完毕，点击 **关闭摄像头** 释放设备。
+- [评测结论与最差三例](evaluation/C组评测/评测结论与最差三例.md) 汇总 12 段样本中调参集和验收集的表现。
+- [逐帧配对明细](evaluation/records/逐帧配对明细.csv) 可按样本和帧号核对手部候选在配对环节的保留情况。
+- [本地复现说明](evaluation/C组评测/复现说明.md) 列出环境、运行顺序和目视判定规则。
 
-## 启用视频关键词识别
-
-**公开版默认提供手部检测，关键词识别需要另备模型。** 已有项目研究版的组员，点击 **选择模型**，从本机原来的 `HandSign/keyword/outputs/` 中选中 `keyword_model.pt`。程序会同时读取旁边的 `models/holistic_landmarker.task`。两个文件都留在本机。
-
-也可以按以下结构将获授权的模型放在程序目录中，之后启动时会自动识别。
-
-```text
-keyword/outputs/
-├── keyword_model.pt
-└── models/
-    └── holistic_landmarker.task
-```
-
-打开视频后，等上方显示候选词，再点 **重播视频** 对照手部动作。视频和模型都在本地处理。
-
-## 如何看结果
-
-| 输入 | 界面输出 | 可以保存的内容 |
-| --- | --- | --- |
-| 图片 | 手的位置和数量 | 当前结果图 |
-| 本地视频 | 逐帧手框，加载模型后显示整段关键词和分数 | 当前画面，或用脚本导出带框 MP4 |
-| 摄像头 | 实时手框和处理帧率 | 当前画面 |
-
-模型从 32 个购物相关词中选出分数达到 0.50 的候选词，按分数从高到低显示。例如“买”和“超市”同时出现，表示模型在整段视频中预测到了这两个词。排列顺序与动作时间无关，百分比是模型分数。当前模型会多报和漏报，适合研究演示，整句翻译仍有待实现。
-
-## 视频识词实验版
-
-[组员联调任务、运行命令和验收指标](手语联调任务.md)
-
-源码版可用单类手部 YOLO ONNX 定位、MediaPipe 在裁剪区域提点，再映射回全图与姿态融合。模型齐备时自动启用。设 HAND_MODE=base 使用原 Holistic。视频识词期间暂停独立识手，分析完成后重播复用识词关键点。图片、摄像头和旧版下载包不变。
-
-## 原版程序如何工作
-
-同一段原视频进入两个独立进程。界面用 MediaPipe Hands 定位每只手的 21 个关键点，按坐标范围画框。识词进程用 Holistic 提取全身关键点，选取 33 个身体点和双手共 42 个点，按肩宽归一化，整理成 120 帧的位置与速度特征，再交给双向 GRU 预测候选词。
-
-## 仓库导航
-
-| 位置 | 内容 |
-| --- | --- |
-| [sign_lang/](sign_lang/) | 界面、图片与摄像头识手、视频播放和导出、测试图片 |
-| [keyword/](keyword/) | 视频识词入口、特征处理、分类器和推理配置 |
-| [archive/bicycle/](archive/bicycle/) | 早期校园自行车项目、分工记录、测试图片与结果 |
-| [archive/](archive/) | 旧版程序包和早期项目归档 |
-
-日常协作以 `main` 为准，演示版从 [Releases](https://github.com/yifa069-glitch/campus-bicycle-detection/releases) 下载。数据集限研究使用，原始手语视频、训练样本、原句检索库和研究模型由组内保管。
+请从 [main](https://github.com/yifa069-glitch/campus-bicycle-detection/tree/main) 获取原版程序。不要将样本原片、缓存和模型提交到公开仓库。
