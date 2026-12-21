@@ -13,6 +13,12 @@
 
 两套 MediaPipe 依赖不同。源码启动器会分别安装，并为识手环境处理中文模型路径。离线版直接使用附带的 `runtime`。两种方式都从项目根目录运行。
 
+## 联调版模型路径
+
+图片、摄像头和独立视频导出使用 ONNX Runtime。先准备 `sign_lang/weights/hand.onnx`。识词增强模式另读 `keyword/outputs/models/` 中的同名文件。请按[联调版配置](../README.md#在-windows-上运行联调版)核对两处路径。原版离线包使用原有检测器。
+
+[静态验收记录](../docs/detection/)与脚本生成的 [界面截图](screenshots/) 分开存放。
+
 ## 验收
 
 - **图片** 依次打开 [单手](images/单手.png)、[双手](images/双手.jpeg)、[无手](images/无手.png)，应看到 1、2、0 个框。窗口底部应显示 `detect.py.detect_hand`。点击「保存结果图」后到 `sign_lang/images/` 查看。
