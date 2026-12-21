@@ -30,6 +30,71 @@ CN_FONT_PATH = r'C:\Windows\Fonts\msyh.ttc'
 
 DRAW_KEYPOINTS = False     # 想看 21 个关键点就改成 True（周五讲解时有用）
 
+REQUIRED_MODEL_FILES = ('keyword_model.pt', 'models/holistic_landmarker.task')
+ROI_MODEL_FILES = ('hand.onnx', 'hand_landmarker.task', 'pose_landmarker_lite.task')
+
+
+def missing_files(model_dir, relatives):
+    """返回模型目录里缺失的相对路径，顺序固定，便于界面稳定显示。"""
+    root = Path(model_dir)
+    return [name for name in relatives if not (root / name).is_file()]
+
+
+def hand_label(hand, index):
+    """优先显示识词帧里的左右手标签，图片/摄像头仍用通用编号。"""
+    return str(hand.get('label') or ('手 %d' % index))
+
+
+def describe_pipeline(pipeline):
+    """把 worker 返回的 pipeline 元数据翻译成验收时可读的模式说明。"""
+    pipeline = pipeline or {}
+    backend = pipeline.get('backend')
+    names = {'roi': 'ROI（YOLO + MediaPipe）', 'base': '原版 Holistic'}
+    if backend in names:
+        name = names[backend]
+    elif backend:
+        name = '未知模式（%s）' % backend
+    else:
+        name = '模式未返回'
+    parts = [name]
+    if backend == 'roi' and pipeline.get('stride'):
+        parts.append('每 %s 帧检手' % pipeline.get('stride'))
+    missing = pipeline.get('missing') or []
+    if missing:
+        parts.append('回退原因：缺少 ' + '、'.join(str(item) for item in missing))
+    return ' · '.join(parts)
+
+
+def format_keyword_result(result):
+    """显示实际识词模式、耗时和候选词；候选词为空时明确提示。"""
+    elapsed = result.get('elapsed_seconds')
+    elapsed_text = '耗时未知' if elapsed is None else '耗时 %.2f 秒' % float(elapsed)
+    items = [
+        '%s %.0f%%' % (item.get('token', '?'), float(item.get('prob', 0.0)) * 100.0)
+        for item in (result.get('keywords') or [])
+    ]
+    mode = describe_pipeline(result.get('pipeline') or {})
+    return '识词模式：%s · %s · 重播查看手框  |  %s' % (
+        mode, elapsed_text, '  ·  '.join(items) or '没有达到阈值的词')
+
+
+def hands_from_preview(row, frame_size):
+    """把识词进程的 (2,21,2) 归一化关键点还原为当前帧上的左右手框。"""
+    height, width = frame_size[:2]
+    hands = []
+    for index, points in enumerate(np.asarray(row)):
+        points = np.asarray(points, dtype=np.float32)
+        if points.shape != (21, 2) or not np.isfinite(points).all():
+            continue
+        xy = np.clip(points * (width, height), 0, (width - 1, height - 1)).astype(int)
+        hands.append({
+            'box': [int(xy[:, 0].min()), int(xy[:, 1].min()),
+                    int(xy[:, 0].max()), int(xy[:, 1].max())],
+            'keypoints': xy.tolist(),
+            'label': '左手' if index == 0 else '右手',
+        })
+    return hands
+
 
 def get_font(size):
     """优先用微软雅黑，保证中文标签能显示"""
@@ -73,7 +138,7 @@ def draw_results(pil_img, hands, draw_points=False):
             for x, y in hand.get('keypoints') or []:
                 draw.ellipse([x - dot, y - dot, x + dot, y + dot], fill=POINT_COLOR)
 
-        text = '手 %d' % i
+        text = hand_label(hand, i)
         bbox = draw.textbbox((0, 0), text, font=font)
         tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
         pad = max(4, font_size // 4)
@@ -237,7 +302,8 @@ class App:
         out = os.path.join(IMAGES_DIR, name + suffix)
         os.makedirs(IMAGES_DIR, exist_ok=True)
         try:
-            self.cur_image.save(out, quality=92)
+            # cur_image 只保存原帧，框由画布叠加；保存时再生成带框结果图，避免视频里重复画框。
+            draw_results(self.cur_image, self.hands, DRAW_KEYPOINTS).save(out, quality=92)
         except Exception as exc:
             messagebox.showerror('保存失败', str(exc))
             return
@@ -245,14 +311,28 @@ class App:
 
     # ---------- 视频 / 摄像头 ----------
 
+    def missing_models(self):
+        return missing_files(self.model_dir, REQUIRED_MODEL_FILES)
+
+    def missing_roi_models(self):
+        return missing_files(self.model_dir, ROI_MODEL_FILES)
+
     def models_available(self):
-        return ((self.model_dir / 'keyword_model.pt').is_file()
-                and (self.model_dir / 'models/holistic_landmarker.task').is_file())
+        return not self.missing_models()
 
     def model_hint(self):
-        if self.models_available():
-            return '识词模型已就绪。打开本地视频可查看整段候选关键词。'
-        return '当前可检测手部。点击「选择模型」加载本地 keyword_model.pt，启用视频识词。'
+        missing = self.missing_models()
+        if missing:
+            return '未启用视频识词：缺少 %s。当前仍可显示手框。' % '、'.join(missing)
+        missing_roi = self.missing_roi_models()
+        mode = (os.environ.get('HAND_MODE') or 'auto').strip().lower()
+        if missing_roi and mode == 'auto':
+            return ('识词模型已就绪；自动回退原版 Holistic：缺少 %s。'
+                    % '、'.join(missing_roi))
+        if missing_roi and mode == 'roi':
+            return ('ROI 模式缺少 %s；识词会失败，请补齐或改用 HAND_MODE=auto/base。'
+                    % '、'.join(missing_roi))
+        return '识词模型已就绪。打开本地视频可查看整段候选关键词。'
 
     def choose_model(self):
         filename = filedialog.askopenfilename(
@@ -285,6 +365,7 @@ class App:
     def load_video(self, path):
         self.clear_video()
         self.video_path = path
+        self.cur_path = path
         if not self.replay_video():
             self.clear_video()
             return
@@ -312,11 +393,19 @@ class App:
             return
         self.poll_job = self.root.after(150, self.poll_words)
 
+    def _discard_preview(self):
+        """丢弃上一段识词帧关键点及其临时目录，换片/失败时都要调用。"""
+        self.preview = None
+        if self.preview_dir is not None:
+            self.preview_dir.cleanup()
+            self.preview_dir = None
+
     def poll_words(self):
         self.poll_job = None
         if self.worker.poll() is None:
             self.poll_job = self.root.after(150, self.poll_words)
             return
+        returncode = self.worker.returncode
         output, _ = self.worker.communicate()
         self.worker = None
         self.worker_log.seek(0)
@@ -326,22 +415,21 @@ class App:
         try:
             result = json.loads(output)
         except ValueError:
-            self.words.config(text='识词失败，详情见启动窗口。' + log.strip()[-110:])
+            self._discard_preview()
+            lines = [line for line in log.strip().splitlines() if line.strip()]
+            detail = lines[-1] if lines else '识词进程异常退出（返回码 %s）' % returncode
+            self.words.config(text='识词失败：' + detail)
             print(log, file=sys.stderr)
             return
-        items = ['{} {:.0%}'.format(item['token'], item['prob']) for item in result['keywords']]
-        mode = result.get("pipeline", {})
-        name = "YOLO + MediaPipe" if mode.get("backend") == "roi" else "Holistic"
-        if mode.get("missing"):
-            name += "（缺少增强模型）"
         try:
             self.preview = np.load(Path(self.preview_dir.name) / "preview.npy", allow_pickle=False)
-        except (OSError, ValueError):
+        except (AttributeError, OSError, ValueError):
             self.preview = None
         finally:
-            self.preview_dir.cleanup()
-            self.preview_dir = None
-        self.words.config(text=f"{name} · {result['elapsed_seconds']} 秒 · 重播查看手框  " + ('  ·  '.join(items) or '没有达到阈值的词'))
+            if self.preview_dir is not None:
+                self.preview_dir.cleanup()
+                self.preview_dir = None
+        self.words.config(text=format_keyword_result(result))
 
     def clear_video(self):
         if self.poll_job is not None:
@@ -355,10 +443,7 @@ class App:
         if self.worker_log is not None:
             self.worker_log.close()
             self.worker_log = None
-        self.preview = None
-        if self.preview_dir is not None:
-            self.preview_dir.cleanup()
-            self.preview_dir = None
+        self._discard_preview()
         self.video_path = None
         self.words.config(text=self.model_hint())
         self.replay.config(state='disabled')
@@ -430,11 +515,7 @@ class App:
             if self.play_mode == 'video' and self.preview is not None:
                 self.hands = []
                 if self.frame_no <= len(self.preview):
-                    h,w = frame.shape[:2]
-                    for pts in self.preview[self.frame_no-1]:
-                        if np.isfinite(pts).all():
-                            xy = np.clip(pts*(w,h), 0, (w-1,h-1)).astype(int)
-                            self.hands.append(dict(box=[*xy.min(0), *xy.max(0)], keypoints=xy.tolist()))
+                    self.hands = hands_from_preview(self.preview[self.frame_no-1], frame.shape)
             elif self.play_mode == 'video' and self.worker is not None:
                 self.hands = []
             else:
@@ -444,7 +525,8 @@ class App:
             self.status.config(text='识别出错：%s' % exc, fg='#c62828')
             return
 
-        self.cur_image = draw_results(to_pil(frame), self.hands, DRAW_KEYPOINTS)
+        # 框统一在画布层绘制；视频帧本身保持原样，避免每帧画两遍、保存时又没有框。
+        self.cur_image = to_pil(frame)
         self.render_display()
 
         cost = time.time() - self.t_start
@@ -524,7 +606,7 @@ class App:
                     self.canvas.create_oval(cx - r, cy - r, cx + r, cy + r,
                                             fill='#00a0ff', outline='')
 
-            text = '手 %d' % i
+            text = hand_label(hand, i)
             tw = self.lbl_font.measure(text)
             th = self.lbl_font.metrics('linespace')
             ty = y1 - th - 6
