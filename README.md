@@ -4,6 +4,16 @@
 
 **[下载 Windows x64 离线版](https://github.com/yifa069-glitch/campus-bicycle-detection/releases/download/handsign-v1.0.0/HandSign-Windows-x64.zip)** · [版本说明与校验值](https://github.com/yifa069-glitch/campus-bicycle-detection/releases/tag/handsign-v1.0.0) · [源码运行与测试](sign_lang/README.md)
 
+## 版本与评测
+
+| 需要做什么 | 入口 |
+| --- | --- |
+| 下载 Windows 演示版或查看原版源码 | [离线版](https://github.com/yifa069-glitch/campus-bicycle-detection/releases/tag/handsign-v1.0.0) · [main](https://github.com/yifa069-glitch/campus-bicycle-detection/tree/main) |
+| 联调 YOLO、MediaPipe 和 BiGRU | [feature/hand-roi](https://github.com/yifa069-glitch/campus-bicycle-detection/tree/feature/hand-roi) · [配置与验收](https://github.com/yifa069-glitch/campus-bicycle-detection/blob/feature/hand-roi/手语联调任务.md) |
+| 查看 12 段视频的测试记录 | [评测目录](https://github.com/yifa069-glitch/campus-bicycle-detection/tree/hand/eval/evaluation) · [Issue #1 结论](https://github.com/yifa069-glitch/campus-bicycle-detection/issues/1#issuecomment-7888474599) |
+
+**演示建议沿用 Holistic。** 在独立验收集的 60 个可见手次中，旧版正确定位 32 次，两种增强版分别为 10 次。间隔版较逐帧版节省 1.93% 的总时间，未达到 10% 目标。样本没有词义标注，不能据此判断识词准确率。
+
 ## 第一次运行
 
 1. 在 64 位 Windows 电脑上完整解压 `HandSign-Windows-x64.zip`，进入 `HandSign`，双击 **启动程序.bat**。离线版自带 Python、运行依赖和手部检测组件，支持中文目录。
@@ -49,4 +59,4 @@ keyword/outputs/
 | [archive/bicycle/](archive/bicycle/) | 早期校园自行车项目、分工记录、测试图片与结果 |
 | [archive/](archive/) | 旧版程序包和早期项目归档 |
 
-日常协作以 `main` 为准，演示版从 [Releases](https://github.com/yifa069-glitch/campus-bicycle-detection/releases) 下载。数据集限研究使用，原始手语视频、训练样本、原句检索库和研究模型由组内保管。
+手语增强实验的 PR 请提交至 `feature/hand-roi`。演示版从 [Releases](https://github.com/yifa069-glitch/campus-bicycle-detection/releases) 下载。数据集限研究使用，原始手语视频、训练样本、原句检索库和研究模型由组内保管。
